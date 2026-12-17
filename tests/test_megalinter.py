@@ -1003,6 +1003,20 @@ def test_standalone_removes_each_image_it_pulled_once_its_linter_exits(tmp_path:
     assert events == [("run", bandit), ("rm", bandit), ("run", trivy), ("rm", trivy)]
 
 
+def test_standalone_removes_the_image_when_the_runner_raises(tmp_path: Path):
+    docker = FakeDocker()
+
+    def runner(cmd: list[str]) -> subprocess.CompletedProcess:
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path), strategy="standalone", standalone_linters=(BANDIT,)
+    )
+    with pytest.raises(subprocess.TimeoutExpired):
+        ml.run(config, runner=runner, puller=docker, arch="arm64")
+    assert docker.removed == [_only("ghcr.io", BANDIT)]
+
+
 def test_standalone_keeps_an_image_that_was_on_the_daemon_before_the_run(tmp_path: Path):
     # A pre-pull or a warm cache is the operator's, not chargate's to throw away.
     docker = FakeDocker(local={_only("ghcr.io", BANDIT)})

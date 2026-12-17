@@ -824,12 +824,13 @@ def run(
             # Isolated like a container that died: this linter is lost, the rest count.
             return [], subprocess.CompletedProcess([], 125, "", str(exc))
         command = build_docker_command(config, step.env, image)
-        completed = run_fn(command)
-        # One image per linter, ~8 GiB unpacked across all 18, and nothing else in this run
-        # uses it: dropping it now caps the daemon at `jobs` images, not the whole plan.
-        if image not in cached:
-            docker_cli([shutil.which("docker") or "docker", "image", "rm", image], None)
-        return command, completed
+        try:
+            return command, run_fn(command)
+        finally:
+            # One image per linter, ~8 GiB unpacked across all 18, and no other step uses it:
+            # dropping it now caps the daemon at `jobs` images, not the whole plan.
+            if image not in cached:
+                docker_cli([shutil.which("docker") or "docker", "image", "rm", image], None)
 
     workers = max(1, min(config.jobs, len(plan.steps)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
