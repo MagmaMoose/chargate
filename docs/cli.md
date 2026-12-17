@@ -173,6 +173,12 @@ chargate local path/to/file.py     # pre-commit passes the staged files
 chargate local                      # no args -> checks staged files
 ```
 
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `files` (positional) | (none) | Files to check. With none given, `local` checks the staged files in `--repo`. |
+| `--repo` | `.` | Path to the git repository used to find staged files. |
+| `--quiet` | off | Suppress per-check output. When no files are staged, the "no staged files" notice is also suppressed. |
+
 ## `chargate install-hooks`
 
 Wire Chargate's git hooks into **every** repo globally, using the
