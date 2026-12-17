@@ -580,7 +580,7 @@ def test_run_standalone_merges_every_linter_report(tmp_path: Path):
         )
         return _completed(cmd)
 
-    run = ml.run(config, runner=fake_runner, arch="arm64")
+    run = ml.run(config, runner=fake_runner, arch="arm64", puller=FakeDocker())
 
     assert run.strategy == "standalone"
     assert run.arch == "arm64"
@@ -606,7 +606,7 @@ def test_run_standalone_returns_the_worst_container_exit_code(tmp_path: Path):
     def fake_runner(cmd: list[str]) -> subprocess.CompletedProcess:
         return _completed(cmd, returncode=2 if "trivy" in cmd[-1] else 0)
 
-    assert ml.run(config, runner=fake_runner, arch="arm64").returncode == 2
+    assert ml.run(config, runner=fake_runner, arch="arm64", puller=FakeDocker()).returncode == 2
 
 
 def test_run_raises_the_arch_guard_before_touching_docker(tmp_path: Path):
@@ -806,6 +806,10 @@ class FakeDocker:
     def pulls(self) -> list[str]:
         return [cmd[-1] for cmd, _ in self.calls if cmd[1] == "pull"]
 
+    @property
+    def removed(self) -> list[str]:
+        return [cmd[-1] for cmd, _ in self.calls if cmd[1:3] == ["image", "rm"]]
+
 
 def _recording(ran: list[list[str]], returncode: int = 0):
     """A `docker run` runner that records each command instead of starting a container."""
@@ -974,6 +978,53 @@ def test_standalone_isolates_a_linter_neither_registry_can_serve(tmp_path: Path,
     assert [cmd[-1] for cmd in ran] == [_only("ghcr.io", BANDIT)]
     assert run.returncode == 125
     assert _only("ghcr.io", TRIVY) in capsys.readouterr().err
+
+
+def test_standalone_removes_each_image_it_pulled_once_its_linter_exits(tmp_path: Path):
+    # 18 per-linter images are ~8 GiB unpacked; kept to the end they filled OCI runners'
+    # disks. Each must go as soon as its own container has exited, not after the whole run.
+    events: list[tuple[str, str]] = []
+    docker = FakeDocker()
+
+    def puller(cmd: list[str], timeout: float | None) -> subprocess.CompletedProcess:
+        if cmd[1:3] == ["image", "rm"]:
+            events.append(("rm", cmd[-1]))
+        return docker(cmd, timeout)
+
+    def runner(cmd: list[str]) -> subprocess.CompletedProcess:
+        events.append(("run", cmd[-1]))
+        return _completed(cmd)
+
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path), strategy="standalone", standalone_linters=(BANDIT, TRIVY), jobs=1
+    )
+    ml.run(config, runner=runner, puller=puller, arch="arm64")
+    bandit, trivy = _only("ghcr.io", BANDIT), _only("ghcr.io", TRIVY)
+    assert events == [("run", bandit), ("rm", bandit), ("run", trivy), ("rm", trivy)]
+
+
+def test_standalone_keeps_an_image_that_was_on_the_daemon_before_the_run(tmp_path: Path):
+    # A pre-pull or a warm cache is the operator's, not chargate's to throw away.
+    docker = FakeDocker(local={_only("ghcr.io", BANDIT)})
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path), strategy="standalone", standalone_linters=(BANDIT, TRIVY)
+    )
+    ml.run(config, runner=_recording([]), puller=docker, arch="arm64")
+    assert docker.removed == [_only("ghcr.io", TRIVY)]
+
+
+def test_standalone_removes_the_upstream_copy_it_fell_back_to(tmp_path: Path):
+    docker = FakeDocker(failing={MIRROR})
+    config = _mirror_config(tmp_path, strategy="standalone", standalone_linters=(BANDIT,))
+    ml.run(config, runner=_recording([]), puller=docker, arch="amd64")
+    assert docker.removed == [_only("ghcr.io", BANDIT)]
+
+
+def test_flavor_run_keeps_its_image_for_the_next_job(tmp_path: Path):
+    # A persistent daemon (a runner slot that outlives the job) reuses the flavor image.
+    docker = FakeDocker()
+    ml.run(_mirror_config(tmp_path), runner=_recording([]), puller=docker, arch="amd64")
+    assert docker.removed == []
 
 
 def test_the_default_puller_kills_a_hung_mirror_pull(tmp_path: Path, monkeypatch):
