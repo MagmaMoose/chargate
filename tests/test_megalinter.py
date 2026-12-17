@@ -1059,3 +1059,103 @@ def test_the_default_puller_kills_a_hung_mirror_pull(tmp_path: Path, monkeypatch
     config = _mirror_config(tmp_path, pull_timeout=0.5)
     ml.run(config, runner=_recording(ran), arch="amd64")
     assert ran[0][-1] == UPSTREAM
+
+
+# --- linter timeout and the scanner cache --------------------------------------------
+
+
+def test_build_env_sets_the_linter_timeout_only_when_asked():
+    assert "LINTER_TIMEOUT_SECONDS" not in ml.build_env(ml.MegaLinterConfig())
+    env = ml.build_env(ml.MegaLinterConfig(linter_timeout=900))
+    assert env["LINTER_TIMEOUT_SECONDS"] == "900"
+
+
+def test_build_docker_command_mounts_no_cache_by_default(tmp_path: Path):
+    cmd = ml.build_docker_command(ml.MegaLinterConfig(workspace=str(tmp_path)), {})
+    assert "--mount" not in cmd
+
+
+def test_build_docker_command_mounts_one_cache_per_linter(tmp_path: Path):
+    cache = tmp_path / "cache"
+    config = ml.MegaLinterConfig(workspace=str(tmp_path), cache_dir=str(cache))
+    env = {"XDG_CACHE_HOME": f"{ml.CONTAINER_HOME}/.cache"}
+    cmd = ml.build_docker_command(config, env, "img", linter=TRIVY)
+    target = f"{ml.CONTAINER_HOME}/.cache"
+    mount = cmd[cmd.index("--mount") + 1]
+    # --mount, never -v: -v creates a missing source as root and the scanner goes silent.
+    assert mount == f"type=bind,source={cache.resolve() / 'repository_trivy'},target={target}"
+    assert cmd[-1] == "img"
+
+
+def test_build_docker_command_gives_the_flavor_image_its_own_cache(tmp_path: Path):
+    config = ml.MegaLinterConfig(workspace=str(tmp_path), cache_dir=str(tmp_path / "c"))
+    cmd = ml.build_docker_command(config, {})
+    mount = cmd[cmd.index("--mount") + 1]
+    assert f"source={(tmp_path / 'c').resolve() / 'flavor'}," in mount
+    # Without an XDG_CACHE_HOME in env, the mount target is still the one tools read.
+    assert f"XDG_CACHE_HOME={ml.CONTAINER_HOME}/.cache" in cmd
+
+
+def test_standalone_run_creates_and_mounts_each_linters_cache(tmp_path: Path):
+    ran: list[list[str]] = []
+    cache = tmp_path / "cache"
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path),
+        strategy="standalone",
+        standalone_linters=(BANDIT, TRIVY),
+        jobs=1,
+        cache_dir=str(cache),
+    )
+    ml.run(config, runner=_recording(ran), puller=FakeDocker(), arch="arm64")
+    assert sorted(p.name for p in cache.iterdir()) == ["python_bandit", "repository_trivy"]
+    sources = [cmd[cmd.index("--mount") + 1].split(",")[1] for cmd in ran]
+    assert sources == [
+        f"source={cache.resolve() / 'python_bandit'}",
+        f"source={cache.resolve() / 'repository_trivy'}",
+    ]
+
+
+def test_an_unusable_cache_dir_is_dropped_with_a_warning(tmp_path: Path, capsys):
+    # A file where the directory should be: a scan without a cache beats a silent one.
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x")
+    ran: list[list[str]] = []
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path),
+        strategy="standalone",
+        standalone_linters=(BANDIT,),
+        cache_dir=str(blocker),
+    )
+    ml.run(config, runner=_recording(ran), puller=FakeDocker(), arch="arm64")
+    assert "--mount" not in ran[0]
+    assert "not keeping a scanner cache" in capsys.readouterr().err
+
+
+def test_standalone_run_names_a_linter_megalinter_timed_out(tmp_path: Path):
+    def runner(cmd: list[str]) -> subprocess.CompletedProcess:
+        out = ""
+        if cmd[-1] == _only("ghcr.io", TRIVY):
+            out = (
+                "[trivy] Timed out after 300 seconds and was killed "
+                "(LINTER_TIMEOUT_SECONDS (default)=300).\n"
+            )
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path), strategy="standalone", standalone_linters=(BANDIT, TRIVY)
+    )
+    run = ml.run(config, runner=runner, puller=FakeDocker(), arch="arm64")
+    assert run.linters_timed_out == (TRIVY,)
+    # MegaLinter exits 0 on it (DISABLE_ERRORS), which is why it has to be named.
+    assert run.returncode == 0
+
+
+def test_timeout_detection_matches_the_line_megalinter_v10_prints():
+    # Verbatim shape of MegaLinter v10.0.0's message. When a megalinter image bump changes
+    # the wording, update this line from a real log; the failure is the prompt to do so.
+    line = (
+        "[grype] Timed out after 300 seconds and was killed "
+        "(LINTER_TIMEOUT_SECONDS (default)=300)."
+    )
+    assert ml._TIMED_OUT.search(line)
+    assert not ml._TIMED_OUT.search("[grype] Successfully linted all files without errors")

@@ -106,6 +106,22 @@ inputs:
       there. Ignored in flavor mode, which is a single container.
     required: false
     default: ''
+  linter_timeout:
+    description: >-
+      Seconds each linter gets before MegaLinter kills it (LINTER_TIMEOUT_SECONDS).
+      Empty keeps MegaLinter's own 300s. A killed linter reports nothing, so raise this
+      where a scanner (grype on a large repo, on a small arm64 node) runs long. Also
+      read from CHARGATE_LINTER_TIMEOUT on the runner.
+    required: false
+    default: ''
+  cache_dir:
+    description: >-
+      A directory on the runner kept between jobs, given to each linter container as
+      its cache, so trivy and grype do not download their databases on every scan.
+      Under docker-in-docker it must be mounted at the same path in the daemon's
+      container. Also read from CHARGATE_CACHE_DIR on the runner.
+    required: false
+    default: ''
   enable_linters:
     description: 'Comma-separated MegaLinter linter keys to enable (others off).'
     required: false
@@ -298,6 +314,12 @@ outputs:
   linters_skipped:
     description: 'Linters standalone mode could not run, with the reason for each (empty otherwise).'
     value: ${{ steps.chargate.outputs.linters_skipped }}
+  linters_timed_out:
+    description: >-
+      Comma-separated linters MegaLinter killed at its timeout, which reported nothing
+      (empty otherwise). Standalone mode only; flavor runs do not report it. Assert on
+      this to fail a job that would otherwise pass without a scanner's results.
+    value: ${{ steps.chargate.outputs.linters_timed_out }}
 
 runs:
   using: composite
@@ -447,6 +469,8 @@ runs:
         ARCH_STRATEGY_IN: ${{ inputs.arch_strategy }}
         STANDALONE_LINTERS_IN: ${{ inputs.standalone_linters }}
         JOBS_IN: ${{ inputs.jobs }}
+        LINTER_TIMEOUT_IN: ${{ inputs.linter_timeout }}
+        CACHE_DIR_IN: ${{ inputs.cache_dir }}
         ENABLE_LINTERS_IN: ${{ inputs.enable_linters }}
         DISABLE_LINTERS_IN: ${{ inputs.disable_linters }}
         INCREMENTAL_IN: ${{ inputs.incremental }}
@@ -509,6 +533,8 @@ runs:
         [ -n "$ML_PLATFORM_IN" ] && args+=(--docker-platform "$ML_PLATFORM_IN")
         [ -n "$ARCH_STRATEGY_IN" ] && args+=(--arch-strategy "$ARCH_STRATEGY_IN")
         [ -n "$JOBS_IN" ] && args+=(--jobs "$JOBS_IN")
+        [ -n "$LINTER_TIMEOUT_IN" ] && args+=(--linter-timeout "$LINTER_TIMEOUT_IN")
+        [ -n "$CACHE_DIR_IN" ] && args+=(--cache-dir "$CACHE_DIR_IN")
         IFS=',' read -ra _sa <<< "$STANDALONE_LINTERS_IN"
         for l in "${_sa[@]}"; do [ -n "$l" ] && args+=(--standalone-linter "$l"); done
         [ -n "$base" ] && args+=(--base "$base")

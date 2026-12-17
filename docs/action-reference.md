@@ -78,6 +78,7 @@ curates itself and runs as per-linter images on every architecture. See
 | `counts_path` | Path to the counts JSON (`chargate-reports/counts.json`), the versioned document a downstream gate reads. Written on every run. See [Consuming the output](consuming-output.md). |
 | `scan_mode` | How MegaLinter actually ran: flavor (the flavor image) \| standalone (per-linter megalinter-only-* images, the arm64 path) \| provided (an existing SARIF was passed in). Assert on this to fail a release job that would otherwise ship on a reduced scan. |
 | `linters_skipped` | Linters standalone mode could not run, with the reason for each (empty otherwise). |
+| `linters_timed_out` | Comma-separated linters MegaLinter killed at `linter_timeout`, which reported nothing (empty otherwise). Standalone mode only: flavor output is streamed, not captured, so flavor runs report nothing here. A timeout is a warning, not a gate failure, so assert on this output (`!= ''`) to fail a job that must not pass without every scanner. |
 
 Read them with `steps.<id>.outputs.<name>`:
 

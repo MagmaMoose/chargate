@@ -293,6 +293,12 @@ def _render_scan_note(ml_run: ml.MegaLinterRun, flavor: str = "") -> str | None:
             + ", ".join(f"`{key}` ({reason})" for key, reason in ml_run.linters_skipped)
             + "."
         )
+    if ml_run.linters_timed_out:
+        note += (
+            " Timed out, so they reported nothing: "
+            + ", ".join(f"`{key}`" for key in ml_run.linters_timed_out)
+            + " (raise `linter_timeout`)."
+        )
     return note
 
 
@@ -305,6 +311,7 @@ def cmd_ci(args: argparse.Namespace) -> int:
     scan_note: str | None = None
     scan_mode = "provided" if args.sarif else "flavor"
     linters_skipped: tuple[tuple[str, str], ...] = ()
+    linters_timed_out: tuple[str, ...] = ()
     if args.sarif:
         sarif_path = Path(args.sarif)
     else:
@@ -325,6 +332,8 @@ def cmd_ci(args: argparse.Namespace) -> int:
             )
         if args.megalinter_pull_timeout < 1:
             return _fail("--megalinter-pull-timeout must be at least 1 second.")
+        if args.linter_timeout < 0:
+            return _fail("--linter-timeout must be 0 (MegaLinter's default) or more seconds.")
         ml_config = ml.MegaLinterConfig(
             flavor=args.flavor,
             image_tag=args.megalinter_tag,
@@ -342,6 +351,8 @@ def cmd_ci(args: argparse.Namespace) -> int:
             jobs=args.jobs,
             registry_fallback=args.megalinter_registry_fallback == "true",
             pull_timeout=args.megalinter_pull_timeout,
+            linter_timeout=args.linter_timeout,
+            cache_dir=args.cache_dir,
         )
         try:
             ml_run = ml.run(ml_config)
@@ -354,6 +365,7 @@ def cmd_ci(args: argparse.Namespace) -> int:
         megalinter_ok = ml_run.returncode == 0
         scan_mode = ml_run.strategy
         linters_skipped = ml_run.linters_skipped
+        linters_timed_out = ml_run.linters_timed_out
         scan_note = _render_scan_note(ml_run, args.flavor)
         if ml_run.strategy == "standalone" and not args.quiet:
             _eprint(
@@ -362,6 +374,11 @@ def cmd_ci(args: argparse.Namespace) -> int:
             )
             for key, reason in ml_run.linters_skipped:
                 _eprint(f"chargate: skipped {key} — {reason}")
+        for key in ml_run.linters_timed_out:
+            _eprint(
+                f"chargate: WARNING: {key} hit MegaLinter's linter timeout and reported "
+                "nothing. Raise --linter-timeout (CHARGATE_LINTER_TIMEOUT)."
+            )
         try:
             sarif_path = ml.locate_sarif(ml_config)
         except ml.MegaLinterError as exc:
@@ -479,6 +496,7 @@ def cmd_ci(args: argparse.Namespace) -> int:
             # write_outputs emits bare key=value, which cannot carry a newline.
             "scan_mode": scan_mode,
             "linters_skipped": "; ".join(f"{key} ({reason})" for key, reason in linters_skipped),
+            "linters_timed_out": ",".join(linters_timed_out),
         }
     )
 
@@ -966,6 +984,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=_env_int_default("CHARGATE_JOBS", 4),
         help="Standalone mode: how many linter containers to run at once (default: 4).",
+    )
+    ci.add_argument(
+        "--linter-timeout",
+        type=int,
+        default=_env_int_default("CHARGATE_LINTER_TIMEOUT", 0),
+        help=(
+            "Seconds each linter gets before MegaLinter kills it (LINTER_TIMEOUT_SECONDS). "
+            "Default 0 keeps MegaLinter's own 300s. A killed linter reports nothing."
+        ),
+    )
+    ci.add_argument(
+        "--cache-dir",
+        default=_env_default("CHARGATE_CACHE_DIR", ""),
+        help=(
+            "A directory kept between runs, given to each linter container as its cache, so "
+            "trivy and grype do not download their databases every scan. Under "
+            "docker-in-docker it must be mounted at the same path in the daemon's container."
+        ),
     )
     ci.add_argument(
         "--enable-linter", action="append", metavar="KEY", help="Enable a linter (repeatable)."
