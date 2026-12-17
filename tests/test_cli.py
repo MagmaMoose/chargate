@@ -987,3 +987,21 @@ def test_sbom_and_ci_parse_the_dependency_track_flags_identically():
         return {k: v for k, v in parsed.items() if k.startswith(("dt_", "dependency_track", "bom"))}
 
     assert _dt_namespace("sbom") == _dt_namespace("ci", "--sarif", "x.sarif")
+
+
+def test_scan_note_names_linters_that_timed_out():
+    from chargate import megalinter as ml
+    from chargate.cli import _render_scan_note
+
+    run = ml.MegaLinterRun(
+        returncode=0,
+        command=(),
+        sarif_path=Path("x.sarif"),
+        strategy="standalone",
+        arch="arm64",
+        linters_run=("REPOSITORY_GRYPE",),
+        linters_timed_out=("REPOSITORY_GRYPE",),
+    )
+    note = _render_scan_note(run)
+    assert note is not None
+    assert "Timed out, so they reported nothing: `REPOSITORY_GRYPE`" in note

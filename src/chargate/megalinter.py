@@ -162,6 +162,13 @@ class MegaLinterConfig:
     # RegistryFallback). Off for runners that must never pull from the public registry.
     registry_fallback: bool = True
     pull_timeout: float = DEFAULT_PULL_TIMEOUT  # seconds `registry` gets before that.
+    # MegaLinter's LINTER_TIMEOUT_SECONDS for every linter. 0 leaves MegaLinter's own
+    # default (300s). A linter that reaches it is killed and reports nothing.
+    linter_timeout: int = 0
+    # A directory kept between runs. Each container gets its own subdirectory as its XDG
+    # cache, so trivy's and grype's vulnerability databases are downloaded once instead of
+    # on every scan. "" keeps the cache inside the container, gone when it exits.
+    cache_dir: str = ""
 
     def _ref(self, repo: str) -> str:
         base = "/".join(
@@ -284,6 +291,10 @@ class MegaLinterRun:
     arch: str = "amd64"
     linters_run: tuple[str, ...] = ()
     linters_skipped: tuple[tuple[str, str], ...] = ()
+    # Standalone linters MegaLinter killed at LINTER_TIMEOUT_SECONDS. Each one reported
+    # nothing, and MegaLinter counts that as a non-blocking error, so without this the
+    # scan reads as clean.
+    linters_timed_out: tuple[str, ...] = ()
 
 
 # Test directories, for bandit only. `tests?` covers both `test/` and `tests/`; anchored to
@@ -393,6 +404,8 @@ def build_env(config: MegaLinterConfig, *, single_linter: str = "") -> dict[str,
         env.setdefault("XDG_CACHE_HOME", f"{CONTAINER_HOME}/.cache")
         env.setdefault("XDG_CONFIG_HOME", f"{CONTAINER_HOME}/.config")
         env.setdefault("XDG_DATA_HOME", f"{CONTAINER_HOME}/.local/share")
+    if config.linter_timeout > 0:
+        env["LINTER_TIMEOUT_SECONDS"] = str(config.linter_timeout)
     env.update(config.extra_env)
     # Chargate's own workspace artifacts are never scannable source. Applied last
     # and OR'd with (not overridden by) any consumer pattern, so a repo tuning
@@ -420,14 +433,59 @@ def build_env(config: MegaLinterConfig, *, single_linter: str = "") -> dict[str,
     return env
 
 
+def cache_mount_dir(config: MegaLinterConfig, linter: str = "") -> Path | None:
+    """The host directory one container keeps its cache in, or None without a cache.
+
+    One subdirectory per container (``flavor`` for the flavor image): concurrent standalone
+    linters never share one, so trivy and trivy_sbom cannot contend for a database lock.
+    """
+    if not config.cache_dir:
+        return None
+    return Path(config.cache_dir).resolve() / (linter.lower() or "flavor")
+
+
+def prepare_cache(config: MegaLinterConfig, linters: Sequence[str]) -> MegaLinterConfig:
+    """Create each container's cache directory, or return ``config`` without a cache.
+
+    Created here, by the uid the containers run as, because a bind-mount source the
+    daemon has to create is root-owned, and a scanner that cannot write its database
+    reports nothing at all. Anything short of a writable directory drops the cache with a
+    warning rather than risk that: a slower scan is better than a silent one.
+    """
+    if not config.cache_dir:
+        return config
+    try:
+        dirs = [cache_mount_dir(config, linter) for linter in linters]
+        for path in dirs:
+            if path is None or "," in str(path):
+                raise OSError(f"unusable cache path {path}")
+            path.mkdir(parents=True, exist_ok=True)
+            if not os.access(path, os.W_OK):
+                raise OSError(f"{path} is not writable")
+    except OSError as exc:
+        print(
+            f"chargate: WARNING: not keeping a scanner cache in {config.cache_dir} ({exc}); "
+            "every database is downloaded afresh this run.",
+            file=sys.stderr,
+        )
+        return replace(config, cache_dir="")
+    return config
+
+
 def build_docker_command(
-    config: MegaLinterConfig, env: dict[str, str], image: str | None = None
+    config: MegaLinterConfig, env: dict[str, str], image: str | None = None, *, linter: str = ""
 ) -> list[str]:
     """A ``docker run`` invocation of ``image`` (default: the flavor image) with ``env``.
 
     ``argv[0]`` is the absolute ``docker`` path when it is resolvable on PATH, so
     the exec does not re-resolve a bare name (Bandit B607). When docker is absent
     the bare name is kept, letting the caller surface the usual "docker not found".
+
+    With ``config.cache_dir`` the container's XDG cache is that directory's ``linter``
+    subdirectory (see :func:`cache_mount_dir`). It is a ``--mount``, not a ``-v``, because
+    ``-v`` creates a missing source as root and the scanner then reports nothing, while
+    ``--mount`` fails the container loudly. The DAEMON resolves the path: under
+    docker-in-docker it must be mounted at the same path in both containers.
     """
     workspace = str(Path(config.workspace).resolve())
     cmd = [shutil.which("docker") or "docker", "run", "--rm"]
@@ -440,6 +498,12 @@ def build_docker_command(
         cmd += ["--user", f"{uid}:{gid}"]
     for key, value in env.items():
         cmd += ["-e", f"{key}={value}"]
+    cache = cache_mount_dir(config, linter)
+    if cache is not None:
+        target = env.get("XDG_CACHE_HOME") or f"{CONTAINER_HOME}/.cache"
+        if "XDG_CACHE_HOME" not in env:
+            cmd += ["-e", f"XDG_CACHE_HOME={target}"]
+        cmd += ["--mount", f"type=bind,source={cache},target={target}"]
     cmd += ["-v", f"{workspace}:{CONTAINER_WORKSPACE}", image or config.image()]
     return cmd
 
@@ -669,10 +733,19 @@ def _capturing_runner(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)  # nosec B603
 
 
+def _step_output(completed: subprocess.CompletedProcess) -> str:
+    streams = (getattr(completed, "stdout", ""), getattr(completed, "stderr", ""))
+    return "".join(part for part in streams if isinstance(part, str) and part)
+
+
+# MegaLinter's own line when LINTER_TIMEOUT_SECONDS kills a linter (v10.0.0):
+# "[grype] Timed out after 300 seconds and was killed (LINTER_TIMEOUT_SECONDS ...".
+_TIMED_OUT = re.compile(r"Timed out after \d+ seconds and was killed")
+
+
 def _echo_step_output(step: RunStep, completed: subprocess.CompletedProcess) -> None:
     """Print one standalone container's captured output as a labelled block."""
-    streams = (getattr(completed, "stdout", ""), getattr(completed, "stderr", ""))
-    body = "".join(part for part in streams if part)
+    body = _step_output(completed)
     if not body:
         return
     print(f"----- MegaLinter {step.linter} ({step.image}) -----", file=sys.stderr)
@@ -791,11 +864,12 @@ def run(
     """
     resolved_arch = arch or docker_arch()
     plan = resolve_plan(config, resolved_arch)
+    config = prepare_cache(config, [step.linter for step in plan.steps])
     images = RegistryFallback(config, puller)
 
     if plan.strategy == "flavor":
         step = plan.steps[0]
-        command = build_docker_command(config, step.env, images.image_for(step))
+        command = build_docker_command(config, step.env, images.image_for(step), linter=step.linter)
         completed = (runner or _streaming_runner)(command)
         return MegaLinterRun(
             returncode=completed.returncode,
@@ -823,7 +897,7 @@ def run(
         except MegaLinterError as exc:
             # Isolated like a container that died: this linter is lost, the rest count.
             return [], subprocess.CompletedProcess([], 125, "", str(exc))
-        command = build_docker_command(config, step.env, image)
+        command = build_docker_command(config, step.env, image, linter=step.linter)
         try:
             return command, run_fn(command)
         finally:
@@ -852,4 +926,9 @@ def run(
         arch=resolved_arch,
         linters_run=tuple(step.linter for step in plan.steps),
         linters_skipped=plan.skipped,
+        linters_timed_out=tuple(
+            step.linter
+            for step, completed in zip(plan.steps, completions, strict=True)
+            if _TIMED_OUT.search(_step_output(completed))
+        ),
     )

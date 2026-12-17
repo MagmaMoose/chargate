@@ -56,9 +56,22 @@ Every image-selection flag also reads a `CHARGATE_*` env var when the flag is
 omitted (`CHARGATE_MEGALINTER_REGISTRY`, `CHARGATE_MEGALINTER_REGISTRY_FALLBACK`,
 `CHARGATE_MEGALINTER_PULL_TIMEOUT`, `CHARGATE_MEGALINTER_NAMESPACE`,
 `CHARGATE_MEGALINTER_IMAGE`, `CHARGATE_MEGALINTER_TAG`, `CHARGATE_DOCKER_PLATFORM`,
-`CHARGATE_ARCH_STRATEGY`, `CHARGATE_JOBS`), so a self-hosted runner fleet can point
-every repo at an internal mirror without editing any workflow. Explicit flag beats
-env var beats built-in default.
+`CHARGATE_ARCH_STRATEGY`, `CHARGATE_JOBS`, `CHARGATE_LINTER_TIMEOUT`,
+`CHARGATE_CACHE_DIR`), so a self-hosted runner fleet can point every repo at an
+internal mirror without editing any workflow. Explicit flag beats env var beats
+built-in default.
+
+`--linter-timeout` sets MegaLinter's `LINTER_TIMEOUT_SECONDS` (0 keeps its 300s). A
+linter that reaches it is killed and reports nothing; in standalone mode chargate
+names it in the job log and in the PR summary (and the `linters_timed_out` output),
+because MegaLinter itself counts it as a non-blocking error.
+
+`--cache-dir` keeps each linter container's XDG cache in a subdirectory of that
+directory, so trivy's and grype's vulnerability databases survive between runs.
+Chargate creates the subdirectories as the uid the containers run as and bind-mounts
+them with `--mount`, which fails loudly rather than handing a scanner a root-owned
+directory it cannot write. The docker daemon resolves the path, so under
+docker-in-docker mount the directory at the same path in the daemon's container.
 
 **A mirror that fails falls back to `ghcr.io`.** When the registry is anything other
 than `ghcr.io` (a mirror or pull-through cache), Chargate pulls each image itself
