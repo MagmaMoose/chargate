@@ -314,6 +314,12 @@ outputs:
   linters_skipped:
     description: 'Linters standalone mode could not run, with the reason for each (empty otherwise).'
     value: ${{ steps.chargate.outputs.linters_skipped }}
+  linters_timed_out:
+    description: >-
+      Comma-separated linters MegaLinter killed at its timeout, which reported nothing
+      (empty otherwise). Standalone mode only; flavor runs do not report it. Assert on
+      this to fail a job that would otherwise pass without a scanner's results.
+    value: ${{ steps.chargate.outputs.linters_timed_out }}
 
 runs:
   using: composite

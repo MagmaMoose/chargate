@@ -65,6 +65,9 @@ built-in default.
 linter that reaches it is killed and reports nothing; in standalone mode chargate
 names it in the job log and in the PR summary (and the `linters_timed_out` output),
 because MegaLinter itself counts it as a non-blocking error.
+Detection reads each container's captured output, so flavor mode (streamed, not
+captured) does not report timeouts. A timeout never fails the gate by itself; assert on
+`linters_timed_out` where a scanner's results are required.
 
 `--cache-dir` keeps each linter container's XDG cache in a subdirectory of that
 directory, so trivy's and grype's vulnerability databases survive between runs.

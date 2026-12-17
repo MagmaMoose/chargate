@@ -1148,3 +1148,14 @@ def test_standalone_run_names_a_linter_megalinter_timed_out(tmp_path: Path):
     assert run.linters_timed_out == (TRIVY,)
     # MegaLinter exits 0 on it (DISABLE_ERRORS), which is why it has to be named.
     assert run.returncode == 0
+
+
+def test_timeout_detection_matches_the_line_megalinter_v10_prints():
+    # Verbatim shape of MegaLinter v10.0.0's message. When a megalinter image bump changes
+    # the wording, update this line from a real log; the failure is the prompt to do so.
+    line = (
+        "[grype] Timed out after 300 seconds and was killed "
+        "(LINTER_TIMEOUT_SECONDS (default)=300)."
+    )
+    assert ml._TIMED_OUT.search(line)
+    assert not ml._TIMED_OUT.search("[grype] Successfully linted all files without errors")
