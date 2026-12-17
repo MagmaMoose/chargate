@@ -62,6 +62,17 @@ The hook (`language: python`, no Docker) runs a **fast staged-file subset**
 first line, deliberately narrower than the CI whole-repo net. Local/CI disparity
 is intended.
 
+The same repo also publishes two file-hygiene hooks you can add by id. Both are bash
+scripts with no Docker dependency:
+
+- `actions-pin-sha` (pre-commit stage) pins `uses:` lines in workflows, composite
+  actions and `.github/settings.yml` to a full commit SHA. It rewrites the files, so
+  the first run fails and you re-commit.
+- `conventional-branch-name` (pre-push stage) blocks pushes from branches that don't
+  match `<type>/<description>`. The allowed types are `feat`, `fix`, `docs`, `style`,
+  `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. `main`, `master`,
+  `develop` and `dependabot/*` or `renovate/*` branches are exempt.
+
 ## Global hook install (all repos)
 
 Rather than adding `.pre-commit-config.yaml` to each repo, install Chargate's hooks
