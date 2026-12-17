@@ -683,6 +683,12 @@ def _echo_step_output(step: RunStep, completed: subprocess.CompletedProcess) -> 
 PullRunner = Callable[[list[str], float | None], subprocess.CompletedProcess]
 
 
+def _image_present(docker_cli: PullRunner, image: str) -> bool:
+    """Whether ``image`` is already on the daemon."""
+    inspect = [shutil.which("docker") or "docker", "image", "inspect", "--format", "{{.Id}}", image]
+    return docker_cli(inspect, None).returncode == 0
+
+
 def _pull_runner(cmd: list[str], timeout: float | None) -> subprocess.CompletedProcess:
     """Run one docker CLI call capturing its output; kill it after ``timeout`` seconds."""
     return subprocess.run(  # nosec B603
@@ -748,9 +754,7 @@ class RegistryFallback:
             )
 
     def _present(self, image: str) -> bool:
-        docker = shutil.which("docker") or "docker"
-        inspect = [docker, "image", "inspect", "--format", "{{.Id}}", image]
-        return self._puller(inspect, None).returncode == 0
+        return _image_present(self._puller, image)
 
     def _pull(self, image: str, timeout: float | None) -> str | None:
         """Pull ``image``: None on success, else a one-line reason."""
@@ -780,6 +784,10 @@ def run(
     the message names the architecture and every way out (see :data:`ARM64_HELP`). Also
     raised when neither the configured registry nor upstream can serve the flavor image
     (see :class:`RegistryFallback`, which ``puller`` drives).
+
+    Standalone mode removes each per-linter image it pulled once that linter exits, so the
+    daemon holds at most ``config.jobs`` of them; an image already on the daemon stays. The
+    flavor image always stays, because a persistent daemon reuses it on the next job.
     """
     resolved_arch = arch or docker_arch()
     plan = resolve_plan(config, resolved_arch)
@@ -801,15 +809,28 @@ def run(
     # Output is captured and replayed per linter, because four concurrent MegaLinter
     # runs interleaved line-by-line is not a log anyone can read.
     run_fn = runner or _capturing_runner
+    docker_cli = puller or _pull_runner
 
     def start(step: RunStep) -> tuple[list[str], subprocess.CompletedProcess]:
+        # Left on the daemon afterwards: an operator's pre-pull or a warm cache.
+        cached = {
+            ref
+            for ref in (step.image, step.fallback_image)
+            if ref and _image_present(docker_cli, ref)
+        }
         try:
             image = images.image_for(step)
         except MegaLinterError as exc:
             # Isolated like a container that died: this linter is lost, the rest count.
             return [], subprocess.CompletedProcess([], 125, "", str(exc))
         command = build_docker_command(config, step.env, image)
-        return command, run_fn(command)
+        try:
+            return command, run_fn(command)
+        finally:
+            # One image per linter, ~8 GiB unpacked across all 18, and no other step uses it:
+            # dropping it now caps the daemon at `jobs` images, not the whole plan.
+            if image not in cached:
+                docker_cli([shutil.which("docker") or "docker", "image", "rm", image], None)
 
     workers = max(1, min(config.jobs, len(plan.steps)))
     with ThreadPoolExecutor(max_workers=workers) as pool:

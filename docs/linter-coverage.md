@@ -45,6 +45,10 @@ trivy, semgrep, checkov, grype, syft, bandit, betterleaks, kingfisher, secretlin
 devskim, dustilock, kubescape, tflint, hadolint, shellcheck, cfn-lint, ansible-lint,
 trivy-sbom.
 
+Each per-linter image is removed as soon as its linter exits, so the Docker daemon holds at
+most `jobs` of them at a time rather than all 18 (about 8 GiB unpacked). An image that was
+already on the daemon before the run, from a pre-pull or a warm cache, is left in place.
+
 Upstream's thirteen amd64-only linters are all style and language tooling (jscpd,
 powershell, chktex, …). Those are skipped **by name, never silently**. See
 [Security model](security-model.md#what-a-reduced-scan-looks-like).
