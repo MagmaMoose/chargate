@@ -25,6 +25,18 @@ chargate filter-sarif --sarif report.sarif --base "$BASE" --head "$HEAD" \
     --out net-new.sarif --counts-json counts.json --fail-on any
 ```
 
+Given a SARIF with two results in `app.py`, one on line 3 that the branch added
+and one on an older line, it prints this to stderr and exits `1`:
+
+```text
+chargate: net-new 1 / 2 total (1 pre-existing, never blocking)
+chargate: BLOCKING 1 net-new finding(s) (fail_on=any):
+  - high [B105] app.py:3 (added-line)
+```
+
+The same run with `--fail-on critical` prints `chargate: no blocking net-new findings` and
+exits `0`, because the finding's band is `high`.
+
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `--sarif` | (required) | Path to the full SARIF report. |
@@ -98,7 +110,7 @@ Key flags beyond the shared filter options:
 | --- | --- | --- |
 | `--mode` | `auto` | `auto` (from `GITHUB_EVENT_NAME`), `pr` (net-new gate), or `baseline` (no gate). |
 | `--sarif` | (none) | Use an existing SARIF instead of running MegaLinter. |
-| `--flavor` | `all` | MegaLinter flavor (`all` = full image), or `quality` (a five-linter set chargate curates, with no upstream image, so it always runs standalone). See [The `quality` flavor](setup.md#the-quality-flavor). |
+| `--flavor` | `all` | MegaLinter flavor (`all` = full image), or `quality` (a five-linter set chargate curates, with no upstream image, so it always runs standalone). See [The `quality` flavor](guides/megalinter.md#the-quality-flavor). |
 | `--megalinter-tag` | `v10.0.0` | MegaLinter image tag, or a `sha256:…` digest to pin. |
 | `--megalinter-registry` | `ghcr.io` | Registry host. Docker Hub is frozen at `v9.4.0`, so it cannot serve `v9.5.0+`. |
 | `--megalinter-registry-fallback` | `true` | `true\|false`. When the registry is not `ghcr.io` and cannot serve an image, pull it from `ghcr.io` instead. `false` fails at the pull. |
@@ -109,6 +121,8 @@ Key flags beyond the shared filter options:
 | `--arch-strategy` | `auto` | `auto` (flavor image on amd64, per-linter images on arm64) · `flavor` · `standalone` · `fail`. |
 | `--standalone-linter` | (none) | Linter key for standalone mode (repeatable). Default: the flavor's SARIF-emitting set. |
 | `--jobs` | `4` | Standalone mode: concurrent linter containers. |
+| `--linter-timeout` | `0` | Seconds each linter gets before MegaLinter kills it (`LINTER_TIMEOUT_SECONDS`). `0` keeps MegaLinter's own 300s. |
+| `--cache-dir` | (none) | Directory kept between runs, mounted into each linter container as its cache. |
 | `--enable-linter` / `--disable-linter` | (none) | Toggle a linter (repeatable). |
 | `--incremental` | off | PR/gate mode only. Runs MegaLinter over just the files changed vs the base (`VALIDATE_ALL_CODEBASE=false`) instead of the whole repo. The net-new gate still uses chargate's own diff, so this changes scan cost, not the verdict. |
 | `--default-branch` | `""` | Base branch for incremental change detection. Sets MegaLinter's `DEFAULT_BRANCH`. |
@@ -177,7 +191,7 @@ failure-isolated (warn, exit `0`) unless `--strict`, so a server that is merely 
 cannot turn every repo's CI red.
 
 On success it writes the project link to the job summary and to a
-`dependency_track_url` action output.
+`dependency_track_url` step output. The composite action doesn't re-export that output.
 
 ## `chargate local`
 
@@ -203,6 +217,10 @@ generates `pre-commit` + `pre-push` + `commit-msg` dispatchers pointed at a glob
 `~/.pre-commit-config.yaml`, sets `core.hooksPath` (so the hooks apply to existing
 repos immediately) and `init.templateDir` (so new clones inherit them).
 
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--force` | off | Overwrite an existing, non-chargate `~/.pre-commit-config.yaml`. |
+
 ```sh
 chargate install-hooks          # refuses to clobber a hand-maintained config
 chargate install-hooks --force  # overwrite a non-chargate ~/.pre-commit-config.yaml
@@ -211,7 +229,7 @@ chargate install-hooks --force  # overwrite a non-chargate ~/.pre-commit-config.
 Chargate's hooks live inside a regenerated `>>> chargate-managed >>>` block; any
 repos you add outside that block are preserved on reinstall. Installed via Homebrew,
 `brew install calebsargeant/tap/chargate` brings `pre-commit` along. See
-[Setup → Global hook install](setup.md#global-hook-install-all-repos) for the full
+[Run Chargate locally](guides/local-hooks.md#install-the-hooks-for-every-repository) for the full
 walkthrough.
 
 ## `chargate uninstall-hooks`
@@ -225,4 +243,6 @@ chargate uninstall-hooks
 
 ## `chargate version`
 
-Prints the chargate version (also `chargate --version`).
+Prints the chargate package version (also `chargate --version`). It reads
+`__version__`, which the current release workflow doesn't bump, so it can lag the release tag.
+See [Contributing](contributing.md#releases).

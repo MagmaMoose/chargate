@@ -1,74 +1,85 @@
 # Chargate
 
-<!-- sources: action.yml, src/chargate/cli.py -->
+<!-- sources: action.yml, src/chargate/cli.py, src/chargate/report.py -->
 
-Chargate is a **security + lint gate** built on [MegaLinter](https://megalinter.io).
-MegaLinter does **all** the scanning; Chargate adds the one thing that matters for
-day-to-day developer flow: **net-new finding gating**.
+Turn on a security scanner in an existing repository and it reports hundreds of old
+findings. Block pull requests on all of them and nobody can merge; ignore them and you miss
+the new one a pull request just added. Chargate blocks a pull request only on the findings
+that pull request introduced, and still ships every finding to your security tooling.
 
-On a pull request the gate passes or fails based *only* on findings the PR
-introduces relative to the merge-base. **Pre-existing findings never block.** The
-full, unfiltered SARIF is always emitted and shippable (first-class DefectDojo
-import, GitHub Security tab, or build artifact), and a CycloneDX BOM can be shipped
-to Dependency-Track, so your security system still sees everything, including
-inherited debt.
+## Who it's for
 
-!!! note "v2 is a ground-up re-platform"
-    Chargate no longer hand-rolls a 12-tool scanner orchestration, MegaLinter
-    does that. If you used `magmamoose/chargate@v1`, see
-    [Migrating from v1](setup.md#migrating-from-v1).
+Chargate is a GitHub Action for teams that want a security and lint check on every pull
+request without first paying down years of existing findings. You reach for it when a
+scanner is too noisy to make required, or when you want one check that covers secrets,
+dependencies, infrastructure as code, Dockerfiles and shell scripts at once.
 
-## Why net-new?
+[MegaLinter](https://megalinter.io) does the scanning. Chargate decides what blocks:
+it compares each finding with the lines your pull request changed, against the
+merge-base (the commit your branch split from). A finding on a line you added or changed
+is **net-new** and can block. Anything else is **pre-existing** and never blocks.
 
-A whole-repo security scan on a large codebase reports hundreds of pre-existing
-findings. Blocking PRs on all of them is noise; ignoring them loses signal.
-Chargate splits the difference:
+What it doesn't do: run tests or measure coverage (that's
+[Brimyr](integrations/brimyr.md)), scan a built container image or a running site
+(that's [Diatreme](integrations/diatreme.md) and [Draventis](integrations/draventis.md)),
+fix findings for you, or make itself a required check (that's
+[Caldrith](integrations/caldrith.md)). The [glossary](glossary.md) defines every term
+these pages use.
 
-- **Gate** on what *this PR* introduced (net-new) → actionable, low-noise.
-- **Ship** the *complete* SARIF to DefectDojo / the Security tab (and a CycloneDX
-  BOM to Dependency-Track) → full visibility, including inherited debt and trends.
+## A 60-second example
 
-## Two surfaces, one CLI
+Add this workflow to a repository:
 
-| Surface | What it is | When to use |
-| --- | --- | --- |
-| **Composite action** | `action.yml` | The CI gate, a few lines in a workflow. |
-| **pre-commit hook** | `.pre-commit-hooks.yaml` (`chargate` hook) | Fast local first line on staged files. |
+```yaml
+# .github/workflows/security.yml
+name: Security
+on: [pull_request]
 
-Both drive the same `chargate` Python CLI. See [Setup & usage](setup.md) to
-wire one up, [Architecture](architecture.md) for how it fits together, and
-[Net-new gating](net-new.md) for the precise classification rules. Every input and
-output of the action is listed in the [Action reference](action-reference.md).
+permissions:
+  contents: read           # checkout
+  pull-requests: write     # PR comments
 
-Another tool can gate on Chargate's classification without importing any of it: every
-run writes a net-new SARIF and a versioned counts JSON, documented as a stable
-interface in [Consuming the output](consuming-output.md).
+jobs:
+  chargate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: magmamoose/chargate@v2
+```
 
-## PR comments
+Open a pull request. The `chargate` job runs MegaLinter's `security` image over the
+repository (about 15 minutes on a GitHub-hosted runner), then:
 
-On a pull request Chargate posts its net-new findings as GHAS-style comments. Give the
-job `id-token: write` and those comments are authored by `Chargate[bot]` instead of
-`github-actions[bot]`, via a token broker that runs as an AWS Lambda. The exchange is
-fail-soft: if anything goes wrong you still get the comments, just under the
-`github-actions[bot]` name and with a warning in the log. See
-[Troubleshooting](troubleshooting.md) if the byline is not what you expect.
+- the check passes or fails on net-new findings only;
+- one summary comment appears on the pull request, headed
+  `Chargate: Security Assurance`, with a table of net-new, pre-existing and total counts;
+- each net-new finding on a changed line gets an inline review comment;
+- the job summary repeats the counts, and the full SARIF report is attached to the run as
+  the `chargate-sarif` artifact.
 
-## Modes
+Say the repository already had one finding in `app.py`, and your pull request adds a second
+one on line 3. The job log reads:
 
-- **PR events** → whole-repo MegaLinter → net-new gate → full SARIF to the
-  sinks / artifact.
-- **Push to default branch / scheduled** → full scan → full SARIF to the sinks as
-  the authoritative baseline → **no** net-new gate.
+```text
+chargate: net-new 1 / 2 total (1 pre-existing, never blocking)
+chargate: BLOCKING 1 net-new finding(s) (fail_on=any):
+  - high [<rule id>] app.py:3 (added-line)
+```
 
-`mode: auto` (default) picks this from the event; force it with `mode: pr|baseline`.
+The pre-existing finding is counted and shipped, and it doesn't block. By default any
+net-new finding blocks; set `fail_on: high` to block only on high and critical ones.
 
-## Lineage
+## Where to go next
 
-Chargate is the public productization of the security side of
-`CalebSargeant/pre-commit-hooks` → `CalebSargeant/cinnabar`. The formatting /
-file-hygiene / Actions-SHA-pinning hooks stay in `pre-commit-hooks`; the
-`chargate` hook is the security + lint first line and is meant to coexist.
+- [Quickstart](getting-started/quickstart.md): add the gate, open a pull request, and
+  confirm it works, step by step.
+- Common tasks: [post comments as `Chargate[bot]`](guides/pr-comments.md),
+  [ship findings to DefectDojo and Dependency-Track](guides/sinks.md),
+  [tune which linters run](guides/megalinter.md), and
+  [run on self-hosted or arm64 runners](guides/self-hosted-runners.md).
+- Reference: every [action input and output](action-reference.md), every
+  [CLI command](cli.md), and the [output contract](consuming-output.md) other tools read.
+- How it works: [net-new gating](net-new.md) and the [architecture](architecture.md).
+- [Integrations](integrations/index.md): how Chargate fits with the other Magma Moose tools.
 
-## License
-
-Apache 2.0.
+Chargate is Apache 2.0 licensed. The source is at
+[MagmaMoose/chargate](https://github.com/MagmaMoose/chargate).

@@ -1,25 +1,45 @@
 INHERIT: mkdocs.base.yml
 site_name: Chargate
 site_description: >-
-  Security + lint gate — a thin MegaLinter wrapper with net-new (PR-diff)
-  finding gating.
+  Security and lint gate for pull requests: MegaLinter does the scanning, and Chargate
+  blocks only on the findings a pull request introduced.
 repo_url: https://github.com/MagmaMoose/chargate
 repo_name: MagmaMoose/chargate
 edit_uri: edit/main/docs/
 
 nav:
   - Home: index.md
-  - Setup & usage: setup.md
-  - Net-new gating: net-new.md
-  - Architecture: architecture.md
-  - Security model: security-model.md
-  - Linter coverage: linter-coverage.md
+  - Getting started:
+      - Quickstart: getting-started/quickstart.md
+  - Guides:
+      - Post comments as Chargate[bot]: guides/pr-comments.md
+      - Ship findings to DefectDojo and Dependency-Track: guides/sinks.md
+      - Tune which linters run: guides/megalinter.md
+      - Run on self-hosted and arm64 runners: guides/self-hosted-runners.md
+      - Run Chargate locally: guides/local-hooks.md
+      - Migrate from v1: guides/migrate-from-v1.md
   - Reference:
-      - CLI: cli.md
       - Action: action-reference.md
+      - CLI: cli.md
       - Consuming the output: consuming-output.md
+      - Glossary: glossary.md
+  - How it works:
+      - Net-new gating: net-new.md
+      - Architecture: architecture.md
+      - Security model: security-model.md
+      - Linter coverage: linter-coverage.md
+      - SAST direction: sast-benchmark.md
+  - Integrations:
+      - Overview: integrations/index.md
+      - Brimyr: integrations/brimyr.md
+      - Caldrith: integrations/caldrith.md
+      - Diatreme: integrations/diatreme.md
+      - Draventis: integrations/draventis.md
+      - Nievah: integrations/nievah.md
+      - Ponvara: integrations/ponvara.md
+      - Tremvok: integrations/tremvok.md
   - Operations:
       - Broker deployment: broker-deployment.md
       - Troubleshooting: troubleshooting.md
-  - SAST direction: sast-benchmark.md
-
+  - Contributing: contributing.md
+  - Setup and usage (moved): setup.md

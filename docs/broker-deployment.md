@@ -80,14 +80,14 @@ actually changed since the previous tag, and uploads it with `s3api put-object`,
 overwrite an existing key. It is deliberately NOT in `release.yml`, which caldrith provisions
 centrally and overwrites in place.
 Auth is GitHub OIDC, no AWS credential is stored in this repository. Two repo **variables**
-turn it on; unset, diatreme skips the step and nothing changes:
+turn it on; unset, the workflow logs a notice, skips the upload, and nothing changes:
 
 | Variable | Value |
 |---|---|
 | `BROKER_ARTIFACT_BUCKET` | `terragrunt output artifact_bucket` from infra's `chargate-artifacts` leaf |
 | `BROKER_PUBLISH_ROLE_ARN` | `terragrunt output publish_role_arn` from the same leaf |
 
-The key is `broker/<version>.zip` and **diatreme refuses to overwrite one that exists**:
+The key is `broker/<version>.zip` and **the workflow refuses to overwrite one that exists**:
 infra pins that key, so replacing its bytes would swap the running code under a version
 somebody already reviewed.
 

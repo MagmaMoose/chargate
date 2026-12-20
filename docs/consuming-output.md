@@ -114,7 +114,7 @@ the boundary, and asserting is how it surfaces as an error instead of as a numbe
     The `per_severity_*` maps are populated only from a numeric `security-severity`
     property. Security scanners set it; quality linters do not (Ruff, ESLint, PMD and
     golangci-lint emit a SARIF `level` and nothing else). On a
-    [`flavor: quality`](setup.md#the-quality-flavor) run `per_severity_net_new` is
+    [`flavor: quality`](guides/megalinter.md#the-quality-flavor) run `per_severity_net_new` is
     therefore `{}` while `per_level_net_new` is populated, so a consumer thresholding on
     bands over quality findings never blocks and never says why. Threshold on levels
     there; brimyr's own threshold speaks SARIF levels for exactly this reason.

@@ -73,12 +73,14 @@ ingestion path as an optional, opt-in producer; it does not become the product.
 - **Primary SAST**, repos in languages CodeQL doesn't cover well, polyglot repos,
   or teams that want IaC/secrets/SCA/Dockerfile/shell coverage and PR-diff gating
   in one gate. Chargate is the whole SAST story.
-- **CodeQL complement**, repos already running CodeQL for deep dataflow. Upload
-  CodeQL's SARIF into chargate's ingestion set; chargate contributes the net-new
+- **CodeQL complement**, repos already running CodeQL for deep dataflow. Feed
+  CodeQL's SARIF to the chargate CLI; chargate contributes the net-new
   diff gate, cross-engine de-dup, and the DefectDojo bridge on top of CodeQL's
   findings. The two compose; they don't compete.
 
-Operators select the mode by *what SARIF they feed in*, not a runtime flag: feed
-only MegaLinter's report for primary mode; add CodeQL's uploaded SARIF for
-complement mode. See [net-new gating](net-new.md) for the gate semantics and the
-deployment matrix in the README for wiring.
+Operators select the mode by *what SARIF they feed in*, not a runtime flag. The action
+feeds MegaLinter's report, which is primary mode. For complement mode, run the CLI on
+CodeQL's SARIF yourself: `chargate filter-sarif --sarif codeql.sarif --base ... --head ...`
+classifies it (or `chargate ci --sarif codeql.sarif` adds the sinks), because the action has
+no input that merges an extra SARIF into MegaLinter's. See [net-new gating](net-new.md) for
+the gate semantics and the [CLI reference](cli.md) for the flags.
