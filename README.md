@@ -71,7 +71,7 @@ default. A shallow clone fails loudly rather than silently passing.
 | `defectdojo_url` | — | Set to enable the DefectDojo import. |
 | `dependency_track_url` | — | Set to enable the CycloneDX BOM upload. |
 
-All inputs and every output → **[Action reference](https://magmamoose.github.io/chargate/action-reference/)**
+All inputs and every output → **[Action reference](https://docs.magmamoose.com/chargate/action-reference/)**
 
 ## Documentation
 

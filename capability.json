@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "repo": "chargate",
+  "private": false,
+  "file_issues_at": "MagmaMoose/chargate",
+  "action": {
+    "uses": "magmamoose/chargate@v2.11.81",
+    "kind": "composite-action"
+  },
+  "capabilities": [
+    {
+      "id": "pull-request-security-gate",
+      "summary": "Fails a pull request only on security findings that pull request introduced (net-new against the merge-base), using MegaLinter's security scanners for secrets, SAST, dependency vulnerabilities, IaC, Dockerfiles and shell scripts; pre-existing findings are counted and shipped but never block.",
+      "ecosystems": ["python", "javascript", "typescript", "go", "java", "terraform", "kubernetes", "dockerfile", "shell", "ansible", "cloudformation", "github-actions"],
+      "inputs": ["fail_on", "mode", "precision", "flavor", "base_ref", "head_ref", "strict", "incremental", "ignore_sops_encrypted", "enable_linters", "disable_linters", "megalinter_tag", "arch_strategy"],
+      "excludes": [
+        "tests, builds or code coverage: use brimyr",
+        "scanning a built container image: use diatreme with image-scan",
+        "scanning a running site (DAST): use draventis",
+        "fixing findings automatically",
+        "making itself a required check on a repository: use caldrith",
+        "dependency licence policy (MagmaMoose/chargate#121)",
+        "linters that emit no SARIF (actionlint, OSV-Scanner, kubeconform, TruffleHog, kube-score) can never block; they only fail the job as a tool error under strict",
+        "blocking on push, tag or scheduled runs: those are baseline scans that never block",
+        "a shallow clone: it needs fetch-depth 0 and fails with exit 2 without the merge-base",
+        "flavor all on an arm64 runner: refused, as there is no per-linter substitute set for it"
+      ],
+      "doc": "docs/net-new.md"
+    },
+    {
+      "id": "pull-request-finding-comments",
+      "summary": "Posts net-new findings on the pull request as one summary comment updated in place plus inline review comments on changed lines, authored by Chargate[bot] through an OIDC token broker or by a token you supply.",
+      "inputs": ["pr_comment", "pr_comment_mode", "pr_comment_max_inline", "pr_comment_token", "token_broker_url", "oidc_audience", "github_token"],
+      "excludes": [
+        "comments on push or scheduled runs: pull_request and pull_request_target events only",
+        "findings without a changed line get no inline comment; they are listed in the summary only",
+        "removing an earlier inline comment after the finding is fixed: old inline comments are replaced only on a run that has new ones to post",
+        "the Chargate[bot] byline without the Chargate App installed and id-token: write; it falls back to github-actions[bot] without failing"
+      ],
+      "doc": "docs/guides/pr-comments.md"
+    },
+    {
+      "id": "sarif-to-defectdojo",
+      "summary": "Imports the full, unfiltered SARIF of every run into DefectDojo with reimport-scan, auto-creating the product and engagement.",
+      "inputs": ["defectdojo_url", "defectdojo_token", "defectdojo_product", "defectdojo_product_type", "defectdojo_engagement", "defectdojo_close_old"],
+      "excludes": [
+        "failing the job when DefectDojo is down or rejects the import: it only warns",
+        "filing GitHub issues from DefectDojo findings: use ponvara push-issues",
+        "a product named owner/repo by default: the default is the bare repository name"
+      ],
+      "doc": "docs/guides/sinks.md"
+    },
+    {
+      "id": "sbom-to-dependency-track",
+      "summary": "Generates a CycloneDX BOM of the repository's source dependencies with Syft and uploads it to Dependency-Track on push and tag events, tagged repo:<name> and sbom:source; sbom_only does this in seconds with no scan.",
+      "inputs": ["dependency_track_url", "dependency_track_api_key", "dependency_track_project_name", "dependency_track_project_version", "dependency_track_auto_create", "dependency_track_project_tags", "sbom_only"],
+      "excludes": [
+        "uploading on pull requests: a per-PR BOM would leave throwaway versions, so pull request runs never upload",
+        "inventorying a built container image: use diatreme with image-scan",
+        "dependency licence policy (MagmaMoose/chargate#121)",
+        "moving Dependency-Track findings into DefectDojo: use ponvara sync"
+      ],
+      "doc": "docs/guides/sinks.md"
+    },
+    {
+      "id": "net-new-quality-findings",
+      "summary": "With flavor quality, runs five SARIF-emitting quality linters (golangci-lint, ESLint for JavaScript and TypeScript, PMD, Ruff) and classifies their findings as net-new against the pull request.",
+      "ecosystems": ["go", "javascript", "typescript", "java", "python"],
+      "inputs": ["flavor", "standalone_linters", "fail_on"],
+      "excludes": [
+        ".NET (C# or VB.NET): no MegaLinter linter for it emits SARIF",
+        "formatting-only linters such as JAVA_CHECKSTYLE are not in the curated set",
+        "severity bands in the counts document: quality linters emit a SARIF level only, so threshold on per_level_net_new",
+        "test coverage: use brimyr, which can also run this for you with quality: true"
+      ],
+      "doc": "docs/guides/megalinter.md"
+    },
+    {
+      "id": "net-new-sarif-classification",
+      "summary": "Classifies any SARIF 2.1.0 report as net-new or pre-existing against a base and head commit and writes a net-new SARIF plus a versioned counts.json that another gate can read without importing Chargate.",
+      "inputs": ["mode", "base_ref", "head_ref", "precision"],
+      "excludes": [
+        "proof that a scan ran: a counts.json of zeros is also written when the SARIF had no runs, so read the exit code too",
+        "merging an extra SARIF (CodeQL, say) into the action's scan: run chargate filter-sarif on it instead"
+      ],
+      "doc": "docs/consuming-output.md"
+    },
+    {
+      "id": "github-actions-sha-pinning",
+      "summary": "A pre-commit hook (actions-pin-sha) that pins every uses: reference in workflows, composite actions and .github/settings.yml to a full commit SHA with a version comment.",
+      "ecosystems": ["github-actions"],
+      "excludes": [
+        "enforcement in CI: it is a local pre-commit hook only",
+        "Docker image digests or other package references"
+      ],
+      "doc": "docs/guides/local-hooks.md"
+    },
+    {
+      "id": "conventional-branch-names",
+      "summary": "A pre-push hook (conventional-branch-name) that blocks pushes from branches not named <type>/<description> with a conventional commit type.",
+      "excludes": [
+        "commit message linting",
+        "enforcement on the server: it is a local pre-push hook only"
+      ],
+      "doc": "docs/guides/local-hooks.md"
+    },
+    {
+      "id": "staged-secret-scan",
+      "summary": "A pre-commit hook (chargate) that runs gitleaks on staged changes and Ruff on staged Python files before you commit, skipping any tool that is not installed.",
+      "ecosystems": ["python"],
+      "excludes": [
+        "the full CI scanner set: it is a fast first line, not a substitute for the gate",
+        "installing gitleaks or ruff for you: a missing tool is skipped, not installed"
+      ],
+      "doc": "docs/guides/local-hooks.md"
+    }
+  ]
+}

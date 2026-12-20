@@ -129,7 +129,7 @@ and deploying is a reviewed one-line bump of `broker_artifact_version` there. Op
 (the GitHub App, its private key in SSM Parameter Store, and installing the App on
 consumer orgs) is the operator's responsibility; see
 [Token broker deployment](broker-deployment.md). Also see
-[PR comments → *Comment as `Chargate[bot]`*](setup.md#pr-comments-ghas-style) for the
+[Post comments as Chargate\[bot\]](guides/pr-comments.md) for the
 consumer-side setup.
 
 ## Testing

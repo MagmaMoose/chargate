@@ -3,9 +3,9 @@
 <!-- sources: action.yml -->
 
 Every input and output of the `magmamoose/chargate` composite action, read from
-`action.yml`. For the task-shaped version with worked examples, see
-[Setup and usage](setup.md). For the CLI these inputs drive, see the
-[CLI reference](cli.md).
+`action.yml`. For the task-shaped version with worked examples, see the
+[Quickstart](getting-started/quickstart.md) and the guides. For the CLI these inputs drive,
+see the [CLI reference](cli.md).
 
 ## Inputs
 
@@ -31,6 +31,8 @@ value unset and the CLI's own default applies.
 | `arch_strategy` | `auto` | How to run MegaLinter when the Docker daemon is not linux/amd64. auto (default): the flavor image on amd64, MegaLinter's per-linter `megalinter-only-*` images (multi-arch from v10.0.0) on arm64. flavor: always the flavor image, fails fast with an actionable error on arm64 instead of `exec format error`. standalone: always per-linter images. fail: refuse to run rather than degrade. |
 | `standalone_linters` | (none) | Comma-separated MegaLinter linter keys to run in standalone mode. Default: the SARIF-emitting linters of the selected flavor. |
 | `jobs` | (none) | Standalone mode only: how many per-linter containers to run concurrently (CLI default 4). Standalone is what arm64 uses, and 4 concurrent MegaLinter containers is a lot for a small self-hosted node. On a 2-OCPU / 4Gi runner that is the difference between a scan and a scheduling fight. Lower it to 1-2 there. Ignored in flavor mode, which is a single container. |
+| `linter_timeout` | (none) | Seconds each linter gets before MegaLinter kills it (`LINTER_TIMEOUT_SECONDS`). Empty keeps MegaLinter's own 300s. A killed linter reports nothing, so raise this where a scanner (grype on a large repo, on a small arm64 node) runs long. Also read from `CHARGATE_LINTER_TIMEOUT` on the runner. |
+| `cache_dir` | (none) | A directory on the runner kept between jobs, given to each linter container as its cache, so trivy and grype don't download their databases on every scan. Under docker-in-docker it must be mounted at the same path in the daemon's container. Also read from `CHARGATE_CACHE_DIR` on the runner. |
 | `enable_linters` | (none) | Comma-separated MegaLinter linter keys to enable (others off). |
 | `disable_linters` | (none) | Comma-separated MegaLinter linter keys to disable. |
 | `incremental` | `true` | PR events only: ask MegaLinter to analyze just the files the PR changes (VALIDATE_ALL_CODEBASE=false) instead of the whole repo, faster on large repos. Repository-level scanners may still read the whole repo or history. The net-new gate still uses Chargate's own diff. Baseline (push) scans are always whole-repo. Default on. |
@@ -38,7 +40,7 @@ value unset and the CLI's own default applies.
 | `emit_sarif_artifact` | `true` | Upload the full SARIF as a build artifact. |
 | `sarif_artifact_name` | `chargate-sarif` | Artifact name for the full SARIF. |
 | `upload_github_sarif` | `true` | Upload the full SARIF to the GitHub Security tab (needs GHAS on private repos). |
-| `github_token` | (none) | Token for the GitHub Security-tab SARIF upload + PR comments. Needs pull-requests: write on the consumer workflow for comments. |
+| `github_token` | `github.token` | Token for the GitHub Security-tab SARIF upload + PR comments. Needs pull-requests: write on the consumer workflow for comments. |
 | `pr_comment` | `true` | Post GHAS-style PR comments for net-new findings (PR events only). Needs pull-requests: write. |
 | `pr_comment_mode` | `both` | What to post: summary (one updatable comment) \| inline (per-line) \| both. |
 | `pr_comment_max_inline` | `50` | Cap on inline comments per run; the rest are listed in the summary. |
@@ -56,14 +58,14 @@ value unset and the CLI's own default applies.
 | `dependency_track_project_name` | `github.repository` | Dependency-Track project name (auto-created if missing). |
 | `dependency_track_project_version` | `github.ref_name` | Dependency-Track project version. |
 | `dependency_track_auto_create` | `true` | Auto-create the project/version on first upload. |
-| `dependency_track_project_tags` | (none) | Extra Dependency-Track project tags, comma-separated. `repo:<name>` is always added: a repo has both a source project and Diatreme's assembled-image project, and a repo building several images produces project names that cannot be mapped back to it. Anything grouping a repo's projects needs that join key. |
+| `dependency_track_project_tags` | (none) | Extra Dependency-Track project tags, comma-separated. `repo:<name>` and `sbom:source` are always added. `repo:<name>` matters because a repo has both a source project and Diatreme's assembled-image project, and a repo building several images produces project names that cannot be mapped back to it. Anything grouping a repo's projects needs that join key. |
 | `sbom_only` | `false` | Ship the CycloneDX BOM to Dependency-Track and do nothing else: no MegaLinter, no SARIF, no gate. For consumers whose gate runs on `pull_request` only, which never reaches the BOM upload inside the gate. Push/tag events only. A misconfigured sink fails the job; a Dependency-Track outage only warns unless `strict` is also set. |
 | `setup_python` | `true` | Run actions/setup-python. Set false on a runner that already has a suitable Python 3.11+, setup-python only publishes linux/arm64 builds for the Ubuntu 22.04/24.04/26.04 images, so on any other arm64 self-hosted/ARC image it fails with "version not found". Chargate itself is stdlib-only pure Python and runs anywhere. |
 | `python_version` | `3.12` | Python version used to run the chargate CLI. |
 
 One `flavor` value is not a MegaLinter flavor: `quality` is a five-linter set Chargate
 curates itself and runs as per-linter images on every architecture. See
-[The `quality` flavor](setup.md#the-quality-flavor).
+[The `quality` flavor](guides/megalinter.md#the-quality-flavor).
 
 ## Outputs
 
@@ -90,6 +92,10 @@ Read them with `steps.<id>.outputs.<name>`:
           echo "reduced scan: ${{ steps.gate.outputs.linters_skipped }}"
           exit 1
 ```
+
+With `sbom_only: 'true'` the gate step doesn't run, so every output above is empty. The
+`chargate sbom` command writes a `dependency_track_url` output, but the action doesn't
+declare it, so a workflow can't read it either. Use the job summary's link.
 
 That example is the reason `scan_mode` exists: on arm64 the action falls back to
 per-linter images, and a release job can refuse to ship on a reduced scan.

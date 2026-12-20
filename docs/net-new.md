@@ -6,7 +6,7 @@
 A SARIF result is **net-new** (and therefore gate-blocking) iff its primary
 location's file is in the PR diff **and**, at line precision, its `startLine`
 falls inside an added/modified hunk. The diff is computed against
-`merge-base(base, head)`, which is robust to base-branch rebases and force-pushes.
+`merge-base(base, head)`, which holds up under base-branch rebases and force-pushes.
 
 ## Classification rules
 
@@ -92,7 +92,7 @@ Severity uses the SARIF `security-severity` band when present
 That fallback (`gate.effective_band`) is why `fail_on` is **not** blind to quality
 findings. Ruff, ESLint, PMD and golangci-lint emit a `level` and no numeric
 `security-severity`, so `fail_on: high` blocks on an `error` from a
-[`flavor: quality`](setup.md#the-quality-flavor) run just as it would on a scanner
+[`flavor: quality`](guides/megalinter.md#the-quality-flavor) run just as it would on a scanner
 finding scored 7.0. What stays empty is the **counts document's** `per_severity_*`
 maps, which are populated only from a real `security-severity` (so a *downstream*
 consumer thresholding on those bands sees nothing and must threshold on levels)

@@ -55,8 +55,9 @@ the job rather than passing. Nothing scanned is not the same as nothing found.
 ## What a reduced scan looks like
 
 When Chargate falls back to per-linter images (the arm64 path, see
-[Setup](setup.md)) it reports the fallback in the job summary *and* on the pull request,
-and names every linter it could not run, with a reason.
+[Run on self-hosted and arm64 runners](guides/self-hosted-runners.md)) it reports the
+fallback in the job summary *and* on the pull request, and names every linter it could not
+run, with a reason.
 
 This is deliberate: a reduced scan that finds nothing is indistinguishable from a clean
 repository unless it announces itself. The `scan_mode` output (`flavor` · `standalone` ·

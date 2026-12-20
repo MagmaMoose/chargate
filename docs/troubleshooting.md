@@ -51,24 +51,18 @@ output and that the finding is classified as a secret.
 
 The gate only ever reads the merged SARIF, so a linter whose descriptor does not set
 `can_output_sarif` is invisible to it however cleanly it runs. Standalone mode therefore
-skips those by name, with the reason `linter emits no SARIF: it could never reach the
-gate`, and lists them in `linters_skipped` and on the PR rather than dropping them
-silently.
+skips those by name, with a reason saying the linter emits no SARIF and could never reach
+the gate, and lists them in `linters_skipped` and on the PR rather than dropping them
+silently. `ACTION_ACTIONLINT`, `PYTHON_PYLINT` and `POWERSHELL_POWERSHELL` are among them
+at MegaLinter `v10.0.0`.
 
-Three entries used to be missing from that list. `ACTION_ACTIONLINT`, `PYTHON_PYLINT`
-and `POWERSHELL_POWERSHELL` carried `sarif=True` in Chargate's registry purely because
-that is the `_entry` default (none had ever been probed, and none of them sets
-`can_output_sarif` at MegaLinter `v10.0.0`). Each one cost a container pull per run and
-contributed nothing the gate could read, which looks exactly like a clean repo. They are
-now recorded as `sarif=False` and skipped with that reason.
-
-`tests/test_linters_registry.py` cross-references every `sarif` flag against MegaLinter's
-own descriptors at the pinned tag, so the table and upstream cannot drift apart again.
-the same way the `arm64` flags are re-probed against the live registry.
+`tests/test_linters_registry.py` cross-references every `sarif` flag in Chargate's linter
+table against MegaLinter's own descriptors at the pinned tag, the same way the `arm64`
+flags are re-probed against the live registry, so the table and upstream can't drift apart.
 
 If you enabled one of these expecting findings: there are none to have. Use a linter that
 emits SARIF (the `quality` set is five of them,
-see [The `quality` flavor](setup.md#the-quality-flavor)), or accept that this one gates
+see [The `quality` flavor](guides/megalinter.md#the-quality-flavor)), or accept that this one gates
 only via `strict`, as a tool error.
 
 ### The scan reports nothing and the gate passes
@@ -90,6 +84,17 @@ outcome (or the CLI's exit code) as well as the document, and treat exit `2` as 
 answer* rather than *no findings*. Full contract:
 [Consuming the output](consuming-output.md).
 
+## Runner problems
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `exec /bin/bash: exec format error` | An arm64 runner with `arch_strategy: flavor`. Flavor images are `linux/amd64` only. | Use the default `arch_strategy: auto`. See [arm64](guides/self-hosted-runners.md#run-on-arm64). |
+| "MegaLinter linted 0 files" on ARC or docker-in-docker | The host's Docker daemon resolves the bind mount, and the workspace path doesn't exist there. | [Containerised runners](guides/self-hosted-runners.md#containerised-runners-arc-docker-in-docker). |
+| "Permission denied" writing `megalinter-reports/` | `MEGALINTER_UID` / `MEGALINTER_GID` name a user that can't write the workspace. | Set both to `'0'` in the step's `env`. Same section. |
+| `actions/setup-python` fails with "version not found" on arm64 | `setup-python` has arm64 builds only for Ubuntu 22.04, 24.04 and 26.04 images. | `setup_python: 'false'` and Python 3.11+ on the image. See [Python on the runner](guides/self-hosted-runners.md#python-on-the-runner). |
+| A warning that a mirror couldn't serve an image | The registry in `megalinter_registry` failed or timed out. Chargate pulled from `ghcr.io` instead. | Nothing, unless your runners must never use `ghcr.io`. See [Use a registry mirror](guides/self-hosted-runners.md#use-a-registry-mirror). |
+| `linters_timed_out` isn't empty | A linter hit `linter_timeout` and reported nothing. | Raise `linter_timeout`, lower `jobs`, or set `cache_dir`. |
+
 ## Chargate[bot] comments are attributed to github-actions[bot]
 
 This is the most common report, and it is almost never the broker being down. The
@@ -105,7 +110,7 @@ The reason is always in the step log as a warning:
 
 | Reason string | Cause | Fix |
 | --- | --- | --- |
-| `missing 'id-token: write'` | The job cannot request an OIDC token. | Add `id-token: write` to the workflow's `permissions`. See [Setup](setup.md#pr-comments-ghas-style). |
+| `missing 'id-token: write'` | The job cannot request an OIDC token. | Add `id-token: write` to the workflow's `permissions`. See [PR comments](guides/pr-comments.md). |
 | `curl not installed on this runner` | Minimal self-hosted or ARC image. | Install `curl` and `jq` in the runner image. |
 | `jq not installed on this runner` | Same. | Same. |
 | `broker disabled` | `token_broker_url` was set to an empty string. | Intentional. Set it to re-enable. |
