@@ -485,7 +485,8 @@ def build_docker_command(
     subdirectory (see :func:`cache_mount_dir`). It is a ``--mount``, not a ``-v``, because
     ``-v`` creates a missing source as root and the scanner then reports nothing, while
     ``--mount`` fails the container loudly. The DAEMON resolves the path: under
-    docker-in-docker it must be mounted at the same path in both containers.
+    docker-in-docker it must be mounted at the same path in both containers. When the
+    cache sits under ``HOME``, ``HOME`` itself becomes a tmpfs, or it would be root-owned.
     """
     workspace = str(Path(config.workspace).resolve())
     cmd = [shutil.which("docker") or "docker", "run", "--rm"]
@@ -503,6 +504,14 @@ def build_docker_command(
         target = env.get("XDG_CACHE_HOME") or f"{CONTAINER_HOME}/.cache"
         if "XDG_CACHE_HOME" not in env:
             cmd += ["-e", f"XDG_CACHE_HOME={target}"]
+        home = env.get("HOME", "").rstrip("/")
+        if home and target.startswith(home + "/"):
+            # The daemon creates a mount target's missing parents as root, mode 755, so a
+            # cache mounted under HOME leaves HOME itself read-only to the uid: semgrep dies
+            # creating ~/.semgrep and git cannot lock ~/.gitconfig. A tmpfs HOME is mounted
+            # first (the daemon orders mounts parent-first), so it is writable, and the
+            # databases still live in the cache, on disk.
+            cmd += ["--mount", f"type=tmpfs,destination={home},tmpfs-mode=1777"]
         cmd += ["--mount", f"type=bind,source={cache},target={target}"]
     cmd += ["-v", f"{workspace}:{CONTAINER_WORKSPACE}", image or config.image()]
     return cmd

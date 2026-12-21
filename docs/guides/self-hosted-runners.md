@@ -68,7 +68,8 @@ node (2 CPUs, 4 GiB) four MegaLinter containers fight for memory. Lower it:
   subdirectory as its cache, so trivy's and grype's vulnerability databases aren't
   downloaded on every scan. Chargate creates the subdirectories as the user the containers
   run as and mounts them with `--mount`, which fails loudly rather than hand a scanner a
-  directory it can't write.
+  directory it can't write. The container's `HOME`, which holds the cache, is a tmpfs, so
+  tools that write there (semgrep, git) still can.
 
 Each per-linter image is removed as soon as its linter exits, so the Docker daemon holds at
 most `jobs` of them at once. An image that was already on the daemon before the run is left

@@ -85,7 +85,9 @@ captured) does not report timeouts. A timeout never fails the gate by itself; as
 directory, so trivy's and grype's vulnerability databases survive between runs.
 Chargate creates the subdirectories as the uid the containers run as and bind-mounts
 them with `--mount`, which fails loudly rather than handing a scanner a root-owned
-directory it cannot write. The docker daemon resolves the path, so under
+directory it cannot write. The cache sits under the container's `HOME`, which is then
+a tmpfs: the daemon would otherwise create it root-owned to hold the mount, and semgrep
+and git could not write there. The docker daemon resolves the path, so under
 docker-in-docker mount the directory at the same path in the daemon's container.
 
 **A mirror that fails falls back to `ghcr.io`.** When the registry is anything other

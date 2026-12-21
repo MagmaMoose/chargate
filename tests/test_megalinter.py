@@ -1087,6 +1087,26 @@ def test_build_docker_command_mounts_one_cache_per_linter(tmp_path: Path):
     assert cmd[-1] == "img"
 
 
+def test_a_cache_under_home_gets_a_writable_tmpfs_home(tmp_path: Path):
+    # The daemon would create HOME as root to hold the mount, and semgrep and git then
+    # fail to write there: a tool error, so semgrep contributes no findings at all.
+    config = ml.MegaLinterConfig(workspace=str(tmp_path), cache_dir=str(tmp_path / "c"))
+    env = {"HOME": ml.CONTAINER_HOME, "XDG_CACHE_HOME": f"{ml.CONTAINER_HOME}/.cache"}
+    cmd = ml.build_docker_command(config, env, "img", linter=TRIVY)
+    mounts = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--mount"]
+    assert mounts[0] == f"type=tmpfs,destination={ml.CONTAINER_HOME},tmpfs-mode=1777"
+    assert mounts[1].startswith("type=bind,")
+
+
+def test_home_stays_untouched_without_a_cache_under_it(tmp_path: Path):
+    home = {"HOME": ml.CONTAINER_HOME}
+    plain = ml.build_docker_command(ml.MegaLinterConfig(workspace=str(tmp_path)), home)
+    assert "--mount" not in plain
+    config = ml.MegaLinterConfig(workspace=str(tmp_path), cache_dir=str(tmp_path / "c"))
+    elsewhere = ml.build_docker_command(config, {**home, "XDG_CACHE_HOME": "/cache"}, "img")
+    assert not any(arg.startswith("type=tmpfs") for arg in elsewhere)
+
+
 def test_build_docker_command_gives_the_flavor_image_its_own_cache(tmp_path: Path):
     config = ml.MegaLinterConfig(workspace=str(tmp_path), cache_dir=str(tmp_path / "c"))
     cmd = ml.build_docker_command(config, {})
@@ -1108,7 +1128,8 @@ def test_standalone_run_creates_and_mounts_each_linters_cache(tmp_path: Path):
     )
     ml.run(config, runner=_recording(ran), puller=FakeDocker(), arch="arm64")
     assert sorted(p.name for p in cache.iterdir()) == ["python_bandit", "repository_trivy"]
-    sources = [cmd[cmd.index("--mount") + 1].split(",")[1] for cmd in ran]
+    binds = [next(a for a in cmd if a.startswith("type=bind,")) for cmd in ran]
+    sources = [bind.split(",")[1] for bind in binds]
     assert sources == [
         f"source={cache.resolve() / 'python_bandit'}",
         f"source={cache.resolve() / 'repository_trivy'}",
