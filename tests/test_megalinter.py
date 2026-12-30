@@ -1136,6 +1136,34 @@ def test_standalone_run_creates_and_mounts_each_linters_cache(tmp_path: Path):
     ]
 
 
+def test_an_excluded_linter_keeps_its_cache_in_the_container(tmp_path: Path):
+    # grype unpacks its database to 4.2 GB. Kept in the cache, that stays on the runner's
+    # disk until the job ends; in the container, `--rm` removes it as soon as grype exits.
+    ran: list[list[str]] = []
+    cache = tmp_path / "cache"
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path),
+        strategy="standalone",
+        standalone_linters=(BANDIT, TRIVY),
+        jobs=1,
+        cache_dir=str(cache),
+        cache_exclude=(TRIVY,),
+    )
+    ml.run(config, runner=_recording(ran), puller=FakeDocker(), arch="arm64")
+    assert [p.name for p in cache.iterdir()] == ["python_bandit"]
+    by_image = {cmd[-1]: cmd for cmd in ran}
+    assert "--mount" in by_image[_only("ghcr.io", BANDIT)]
+    assert "--mount" not in by_image[_only("ghcr.io", TRIVY)]
+
+
+def test_the_flavor_image_ignores_cache_exclude(tmp_path: Path):
+    # One container runs every linter there, so there is no per-linter cache to leave out.
+    config = ml.MegaLinterConfig(
+        workspace=str(tmp_path), cache_dir=str(tmp_path / "c"), cache_exclude=(TRIVY,)
+    )
+    assert "--mount" in ml.build_docker_command(config, {})
+
+
 def test_an_unusable_cache_dir_is_dropped_with_a_warning(tmp_path: Path, capsys):
     # A file where the directory should be: a scan without a cache beats a silent one.
     blocker = tmp_path / "not-a-dir"

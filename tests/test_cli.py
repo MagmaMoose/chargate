@@ -555,6 +555,18 @@ def test_ci_explicit_flag_beats_the_env_default(pr_repo, monkeypatch):
     assert captured["config"].image().split("/")[0] == "ghcr.io"
 
 
+def test_ci_cache_exclude_reads_the_env_and_warns_about_a_typo(pr_repo, monkeypatch, capsys):
+    repo, base, head, sarif_path = pr_repo
+    captured = _capture_ml_config(monkeypatch, sarif_path)
+    monkeypatch.setenv("CHARGATE_CACHE_EXCLUDE", "repository_grype, REPOSITORY_GRIPE,")
+    main(["ci", "--mode", "pr", "--base", base, "--head", head, "--repo", str(repo),
+          "--quiet"])  # fmt: skip
+    assert captured["config"].cache_exclude == ("REPOSITORY_GRYPE", "REPOSITORY_GRIPE")
+    err = capsys.readouterr().err
+    assert "unknown linter: REPOSITORY_GRIPE" in err
+    assert "unknown linter: REPOSITORY_GRYPE" not in err
+
+
 def test_ci_registry_fallback_is_on_by_default(pr_repo, monkeypatch):
     from chargate import megalinter as ml
 

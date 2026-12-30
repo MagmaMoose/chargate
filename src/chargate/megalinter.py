@@ -169,6 +169,10 @@ class MegaLinterConfig:
     # cache, so trivy's and grype's vulnerability databases are downloaded once instead of
     # on every scan. "" keeps the cache inside the container, gone when it exits.
     cache_dir: str = ""
+    # Standalone linters that keep their cache inside the container even with a cache_dir,
+    # so it is gone when they exit. For a database too big to leave on the runner's disk:
+    # grype's unpacks to 4.2 GB.
+    cache_exclude: tuple[str, ...] = ()
 
     def _ref(self, repo: str) -> str:
         base = "/".join(
@@ -437,9 +441,10 @@ def cache_mount_dir(config: MegaLinterConfig, linter: str = "") -> Path | None:
     """The host directory one container keeps its cache in, or None without a cache.
 
     One subdirectory per container (``flavor`` for the flavor image): concurrent standalone
-    linters never share one, so trivy and trivy_sbom cannot contend for a database lock.
+    linters never share one, so trivy and trivy_sbom cannot contend for a database lock. A
+    linter in ``config.cache_exclude`` gets none.
     """
-    if not config.cache_dir:
+    if not config.cache_dir or linter in config.cache_exclude:
         return None
     return Path(config.cache_dir).resolve() / (linter.lower() or "flavor")
 
@@ -455,9 +460,10 @@ def prepare_cache(config: MegaLinterConfig, linters: Sequence[str]) -> MegaLinte
     if not config.cache_dir:
         return config
     try:
-        dirs = [cache_mount_dir(config, linter) for linter in linters]
-        for path in dirs:
-            if path is None or "," in str(path):
+        for path in (cache_mount_dir(config, linter) for linter in linters):
+            if path is None:  # Excluded: this linter's cache stays in its container.
+                continue
+            if "," in str(path):
                 raise OSError(f"unusable cache path {path}")
             path.mkdir(parents=True, exist_ok=True)
             if not os.access(path, os.W_OK):

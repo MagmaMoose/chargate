@@ -57,6 +57,7 @@ node (2 CPUs, 4 GiB) four MegaLinter containers fight for memory. Lower it:
     jobs: '2'
     linter_timeout: '900'        # seconds per linter; empty keeps MegaLinter's 300
     cache_dir: /home/runner/chargate-cache
+    cache_exclude: REPOSITORY_GRYPE   # its database unpacks to 4.2 GB
 ```
 
 - `linter_timeout` sets MegaLinter's `LINTER_TIMEOUT_SECONDS`. A linter that reaches it is
@@ -70,6 +71,10 @@ node (2 CPUs, 4 GiB) four MegaLinter containers fight for memory. Lower it:
   run as and mounts them with `--mount`, which fails loudly rather than hand a scanner a
   directory it can't write. The container's `HOME`, which holds the cache, is a tmpfs, so
   tools that write there (semgrep, git) still can.
+- `cache_exclude` names linters that don't use `cache_dir`. Their cache stays in the
+  container and is gone when they exit. Set it to `REPOSITORY_GRYPE` on a runner with a small
+  disk: grype then downloads its 244 MB database on every scan, but the 4.2 GB it unpacks to
+  is only on the disk while grype runs. Leave it empty where there is room for it.
 
 Each per-linter image is removed as soon as its linter exits, so the Docker daemon holds at
 most `jobs` of them at once. An image that was already on the daemon before the run is left
@@ -119,6 +124,7 @@ wins over the variable, which wins over the built-in default.
 | `CHARGATE_JOBS` | `jobs` |
 | `CHARGATE_LINTER_TIMEOUT` | `linter_timeout` |
 | `CHARGATE_CACHE_DIR` | `cache_dir` |
+| `CHARGATE_CACHE_EXCLUDE` | `cache_exclude` |
 
 ## Containerised runners (ARC, docker-in-docker)
 

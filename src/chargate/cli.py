@@ -37,7 +37,7 @@ from chargate import megalinter as ml
 from chargate import report as report_mod
 from chargate.gate import EXIT_ERROR, EXIT_OK, FAIL_ON_CHOICES, decide_gate, effective_band
 from chargate.install_hooks import HookInstallError, install_hooks, uninstall_hooks
-from chargate.linters import SYNTHETIC_FLAVORS
+from chargate.linters import STANDALONE_LINTERS, SYNTHETIC_FLAVORS
 from chargate.modes import Mode, resolve_mode
 from chargate.sarif.counts import COUNTS_SCHEMA_VERSION
 from chargate.sarif.diff import DiffIndex
@@ -334,6 +334,14 @@ def cmd_ci(args: argparse.Namespace) -> int:
             return _fail("--megalinter-pull-timeout must be at least 1 second.")
         if args.linter_timeout < 0:
             return _fail("--linter-timeout must be 0 (MegaLinter's default) or more seconds.")
+        cache_exclude = tuple(
+            key.strip().upper() for key in args.cache_exclude.split(",") if key.strip()
+        )
+        for key in cache_exclude:
+            if key not in STANDALONE_LINTERS:
+                # Not a failure: one typo in a fleet-wide CHARGATE_CACHE_EXCLUDE would
+                # otherwise block every repo, over disk space.
+                _eprint(f"chargate: WARNING: --cache-exclude names an unknown linter: {key}")
         ml_config = ml.MegaLinterConfig(
             flavor=args.flavor,
             image_tag=args.megalinter_tag,
@@ -353,6 +361,7 @@ def cmd_ci(args: argparse.Namespace) -> int:
             pull_timeout=args.megalinter_pull_timeout,
             linter_timeout=args.linter_timeout,
             cache_dir=args.cache_dir,
+            cache_exclude=cache_exclude,
         )
         try:
             ml_run = ml.run(ml_config)
@@ -1001,6 +1010,16 @@ def build_parser() -> argparse.ArgumentParser:
             "A directory kept between runs, given to each linter container as its cache, so "
             "trivy and grype do not download their databases every scan. Under "
             "docker-in-docker it must be mounted at the same path in the daemon's container."
+        ),
+    )
+    ci.add_argument(
+        "--cache-exclude",
+        default=_env_default("CHARGATE_CACHE_EXCLUDE", ""),
+        metavar="KEYS",
+        help=(
+            "Standalone mode: comma-separated linter keys that keep their cache inside the "
+            "container instead of --cache-dir, so it is gone when they exit. For a runner "
+            "with a small disk: grype's database (REPOSITORY_GRYPE) unpacks to 4.2 GB."
         ),
     )
     ci.add_argument(
