@@ -122,6 +122,14 @@ inputs:
       container. Also read from CHARGATE_CACHE_DIR on the runner.
     required: false
     default: ''
+  cache_exclude:
+    description: >-
+      Standalone mode only: comma-separated linter keys that keep their cache inside
+      the container instead of cache_dir, so it is gone when they exit. For a runner
+      with a small disk: grype's database (REPOSITORY_GRYPE) unpacks to 4.2 GB. Also
+      read from CHARGATE_CACHE_EXCLUDE on the runner.
+    required: false
+    default: ''
   enable_linters:
     description: 'Comma-separated MegaLinter linter keys to enable (others off).'
     required: false
@@ -471,6 +479,7 @@ runs:
         JOBS_IN: ${{ inputs.jobs }}
         LINTER_TIMEOUT_IN: ${{ inputs.linter_timeout }}
         CACHE_DIR_IN: ${{ inputs.cache_dir }}
+        CACHE_EXCLUDE_IN: ${{ inputs.cache_exclude }}
         ENABLE_LINTERS_IN: ${{ inputs.enable_linters }}
         DISABLE_LINTERS_IN: ${{ inputs.disable_linters }}
         INCREMENTAL_IN: ${{ inputs.incremental }}
@@ -535,6 +544,7 @@ runs:
         [ -n "$JOBS_IN" ] && args+=(--jobs "$JOBS_IN")
         [ -n "$LINTER_TIMEOUT_IN" ] && args+=(--linter-timeout "$LINTER_TIMEOUT_IN")
         [ -n "$CACHE_DIR_IN" ] && args+=(--cache-dir "$CACHE_DIR_IN")
+        [ -n "$CACHE_EXCLUDE_IN" ] && args+=(--cache-exclude "$CACHE_EXCLUDE_IN")
         IFS=',' read -ra _sa <<< "$STANDALONE_LINTERS_IN"
         for l in "${_sa[@]}"; do [ -n "$l" ] && args+=(--standalone-linter "$l"); done
         [ -n "$base" ] && args+=(--base "$base")

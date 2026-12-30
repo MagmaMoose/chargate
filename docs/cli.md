@@ -69,8 +69,8 @@ omitted (`CHARGATE_MEGALINTER_REGISTRY`, `CHARGATE_MEGALINTER_REGISTRY_FALLBACK`
 `CHARGATE_MEGALINTER_PULL_TIMEOUT`, `CHARGATE_MEGALINTER_NAMESPACE`,
 `CHARGATE_MEGALINTER_IMAGE`, `CHARGATE_MEGALINTER_TAG`, `CHARGATE_DOCKER_PLATFORM`,
 `CHARGATE_ARCH_STRATEGY`, `CHARGATE_JOBS`, `CHARGATE_LINTER_TIMEOUT`,
-`CHARGATE_CACHE_DIR`), so a self-hosted runner fleet can point every repo at an
-internal mirror without editing any workflow. Explicit flag beats env var beats
+`CHARGATE_CACHE_DIR`, `CHARGATE_CACHE_EXCLUDE`), so a self-hosted runner fleet can
+point every repo at an internal mirror without editing any workflow. Explicit flag beats env var beats
 built-in default.
 
 `--linter-timeout` sets MegaLinter's `LINTER_TIMEOUT_SECONDS` (0 keeps its 300s). A
@@ -89,6 +89,11 @@ directory it cannot write. The cache sits under the container's `HOME`, which is
 a tmpfs: the daemon would otherwise create it root-owned to hold the mount, and semgrep
 and git could not write there. The docker daemon resolves the path, so under
 docker-in-docker mount the directory at the same path in the daemon's container.
+
+`--cache-exclude` names linters (comma-separated keys) whose cache stays inside their
+container, so it is gone as soon as they exit. Use it where disk is scarcer than time:
+grype's database is a 244 MB download, but unpacks to 4.2 GB, which would otherwise stay on
+the runner for the rest of the job, next to the images of the linters that run after it.
 
 **A mirror that fails falls back to `ghcr.io`.** When the registry is anything other
 than `ghcr.io` (a mirror or pull-through cache), Chargate pulls each image itself
@@ -125,6 +130,7 @@ Key flags beyond the shared filter options:
 | `--jobs` | `4` | Standalone mode: concurrent linter containers. |
 | `--linter-timeout` | `0` | Seconds each linter gets before MegaLinter kills it (`LINTER_TIMEOUT_SECONDS`). `0` keeps MegaLinter's own 300s. |
 | `--cache-dir` | (none) | Directory kept between runs, mounted into each linter container as its cache. |
+| `--cache-exclude` | (none) | Standalone mode: comma-separated linter keys that don't use `--cache-dir`. Their cache is gone when their container exits. |
 | `--enable-linter` / `--disable-linter` | (none) | Toggle a linter (repeatable). |
 | `--incremental` | off | PR/gate mode only. Runs MegaLinter over just the files changed vs the base (`VALIDATE_ALL_CODEBASE=false`) instead of the whole repo. The net-new gate still uses chargate's own diff, so this changes scan cost, not the verdict. |
 | `--default-branch` | `""` | Base branch for incremental change detection. Sets MegaLinter's `DEFAULT_BRANCH`. |
